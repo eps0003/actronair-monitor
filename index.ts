@@ -1,5 +1,5 @@
 import { Buffer } from "buffer";
-import { CheerioAPI, load } from "cheerio";
+import { CheerioAPI, load as loadHtml } from "cheerio";
 import fs from "fs/promises";
 require("dotenv").config();
 
@@ -14,62 +14,58 @@ type TimedPromise<T> = {
 };
 
 async function main(): Promise<void> {
-  const baseUrl = "https://nimbus.actronair.com.au/api/v0/client/ac-systems";
-  const headers = {
+  // Request options
+  const cache: RequestCache = "no-store";
+  const headers: HeadersInit = {
     Authorization:
       "Basic " + Buffer.from(`${email}:${password}`).toString("base64"),
   };
 
-  const neoStatusUrl = `${baseUrl}/status/latest?serial=${serial}`;
-  const neoStatusRequest = fetch(neoStatusUrl, { headers }).then(json);
+  // Request URLs
+  const nimbusBaseUrl = "https://nimbus.actronair.com.au";
+  const actronStatusUrl = `${nimbusBaseUrl}/status`;
+  const neoStatusUrl = `${nimbusBaseUrl}/api/v0/client/ac-systems/status/latest?serial=${serial}`;
+  const googleUrl = "https://www.google.com.au/";
 
-  const googleRequest = fetch("https://www.google.com.au/");
+  // Request promises
+  const neoStatusRequest = fetch(neoStatusUrl, { cache, headers });
+  const actronStatusRequest = fetch(actronStatusUrl, { cache });
+  const googleRequest = fetch(googleUrl, { cache });
 
-  const actronStatusRequest = fetch("https://nimbus.actronair.com.au/status")
-    .then((response) => response.text())
-    .then((text) => {
-      const $ = load(text);
-      return {
-        clientApi: getStatus($, "Client API"),
-        wallController: getStatus($, "QUE Wall Controller Communications"),
-      };
-    });
-
-  const requestDate = new Date();
+  // Prepare timed requests
   const requests = [neoStatusRequest, actronStatusRequest, googleRequest].map(
-    getDurationMs
+    getTimedPromise
   );
 
-  const [neoStatusResponse, actronStatusResponse, googleResponse] =
-    await Promise.allSettled(requests);
+  const requestDate = new Date();
 
-  const neoStatusMs =
-    neoStatusResponse.status === "fulfilled"
-      ? neoStatusResponse.value.duration.toString()
-      : "";
-  const googleMs =
-    googleResponse.status === "fulfilled"
-      ? googleResponse.value.duration.toString()
-      : "";
+  // Perform requests
+  const [neoStatusResponse, actronStatusResponse, googleResponse] =
+    await Promise.all(requests);
+
+  // Get request duration
+  const neoStatusDuration = neoStatusResponse.result
+    ? neoStatusResponse.duration.toString()
+    : "";
+  const googleDuration = googleResponse.result
+    ? googleResponse.duration.toString()
+    : "";
+
+  const neoData = await neoStatusResponse.result?.json();
+  const actronData = await actronStatusResponse.result?.text().then(loadHtml);
+
   const outsideTemp =
-    neoStatusResponse.status === "fulfilled"
-      ? neoStatusResponse.value.result.lastKnownState?.MasterInfo?.LiveOutdoorTemp_oC?.toString() ??
-        ""
-      : "";
-  const clientApiStatus =
-    actronStatusResponse.status === "fulfilled"
-      ? actronStatusResponse.value.result.clientApi
-      : "Unknown";
-  const wallControllerStatus =
-    actronStatusResponse.status === "fulfilled"
-      ? actronStatusResponse.value.result.wallController
-      : "Unknown";
+    neoData?.lastKnownState?.MasterInfo?.LiveOutdoorTemp_oC?.toString() ?? "";
+  const clientApiStatus = actronData ? getStatus(actronData, "Client API") : "";
+  const wallControllerStatus = actronData
+    ? getStatus(actronData, "QUE Wall Controller Communications")
+    : "";
 
   // date,neoStatusMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus
   const data: (string | number | boolean)[] = [
     requestDate.toISOString(),
-    neoStatusMs,
-    googleMs,
+    neoStatusDuration,
+    googleDuration,
     outsideTemp,
     clientApiStatus,
     wallControllerStatus,
@@ -78,16 +74,14 @@ async function main(): Promise<void> {
   fs.appendFile("data.csv", data.join(",") + "\n");
 }
 
-async function getDurationMs<T>(promise: Promise<T>): Promise<TimedPromise<T>> {
-  const startDate = new Date();
-  const result = await promise;
-  const endDate = new Date();
-  const duration = endDate.getTime() - startDate.getTime();
+async function getTimedPromise<T>(
+  promise: Promise<T>
+): Promise<TimedPromise<T | null>> {
+  const startTime = new Date().getTime();
+  const result = await promise.catch(() => null);
+  const endTime = new Date().getTime();
+  const duration = endTime - startTime;
   return { result, duration };
-}
-
-async function json(response: Response): Promise<any> {
-  return await response.json();
 }
 
 function getStatus($: CheerioAPI, subsystem: string): string {
@@ -96,7 +90,7 @@ function getStatus($: CheerioAPI, subsystem: string): string {
     .find(".status-text")
     .text()
     .trim();
-  return status || "Unknown";
+  return status;
 }
 
 main();
