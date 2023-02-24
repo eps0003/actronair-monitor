@@ -62,9 +62,10 @@ async function main(): Promise<void> {
 
   const statuses = actronData ? getStatuses(actronData) : {};
 
-  // date,neoStatusMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus
+  // date,time,neoStatusMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus
   const data: (string | number | boolean)[] = [
-    requestDate.toISOString(),
+    requestDate.toLocaleDateString("en-GB"),
+    requestDate.toLocaleTimeString("en-GB"),
     neoStatusDuration,
     googleDuration,
     outsideTemp,
