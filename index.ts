@@ -32,12 +32,12 @@ async function main(): Promise<void> {
   const actronStatusRequest = fetch(actronStatusUrl, { cache });
   const googleRequest = fetch(googleUrl, { cache });
 
+  const requestDate = new Date();
+
   // Prepare timed requests
   const requests = [neoStatusRequest, actronStatusRequest, googleRequest].map(
     getTimedPromise
   );
-
-  const requestDate = new Date();
 
   // Perform requests
   const [neoStatusResponse, actronStatusResponse, googleResponse] =
@@ -51,24 +51,27 @@ async function main(): Promise<void> {
     ? googleResponse.duration.toString()
     : "";
 
-  const neoData = await neoStatusResponse.result?.json();
-  const actronData = await actronStatusResponse.result?.text().then(loadHtml);
+  const neoData = await neoStatusResponse.result?.json().catch(() => undefined);
+  const actronData = await actronStatusResponse.result
+    ?.text()
+    .then(loadHtml)
+    .catch(() => undefined);
 
   const outsideTemp =
     neoData?.lastKnownState?.MasterInfo?.LiveOutdoorTemp_oC?.toString() ?? "";
-  const clientApiStatus = actronData ? getStatus(actronData, "Client API") : "";
-  const wallControllerStatus = actronData
-    ? getStatus(actronData, "QUE Wall Controller Communications")
-    : "";
 
-  // date,neoStatusMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus
+  const statuses = actronData ? getStatuses(actronData) : {};
+
+  // date,neoStatusMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus
   const data: (string | number | boolean)[] = [
     requestDate.toISOString(),
     neoStatusDuration,
     googleDuration,
     outsideTemp,
-    clientApiStatus,
-    wallControllerStatus,
+    getStatus(statuses, "Client API"),
+    getStatus(statuses, "QUE Wall Controller Communications"),
+    getStatus(statuses, "Command Transport"),
+    getStatus(statuses, "Data Processing"),
   ];
 
   fs.appendFile("data.csv", data.join(",") + "\n");
@@ -84,13 +87,26 @@ async function getTimedPromise<T>(
   return { result, duration };
 }
 
-function getStatus($: CheerioAPI, subsystem: string): string {
-  const status = $(`header:contains("${subsystem}")`)
-    .siblings("div")
-    .find(".status-text")
-    .text()
-    .trim();
-  return status;
+function getStatuses($: CheerioAPI): Record<string, string> {
+  const names = $(".subsystem-overview header")
+    .toArray()
+    .map((e) => $(e).text().trim());
+  const statuses = $(".subsystem-overview .status-text")
+    .toArray()
+    .map((e) => $(e).text().trim());
+
+  const obj: Record<string, string> = {};
+  for (let i = 0; i < names.length; i++) {
+    obj[names[i]] = statuses[i];
+  }
+  return obj;
+}
+
+function getStatus(
+  statuses: Record<string, string>,
+  subsystem: string
+): string {
+  return statuses[subsystem] ?? "Unknown";
 }
 
 main();
