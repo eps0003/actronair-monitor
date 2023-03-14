@@ -8,48 +8,60 @@ const email = process.env.EMAIL!;
 const password = process.env.PASSWORD!;
 const intervalSeconds = parseFloat(process.env.INTERVAL_SECONDS!);
 
-type TimedPromise<T> = {
-  result: T;
-  duration: number;
+// Request options
+const cache: RequestCache = "no-store";
+const headers: HeadersInit = {
+  Authorization:
+    "Basic " + Buffer.from(`${email}:${password}`).toString("base64"),
 };
 
+// Request URLs
+const nimbusBaseUrl = "https://nimbus.actronair.com.au";
+const nimbusApiBaseUrl = `${nimbusBaseUrl}/api/v0/client/ac-systems`;
+
+const actronStatusUrl = `${nimbusBaseUrl}/status`;
+const neoStatusUrl = `${nimbusApiBaseUrl}/status/latest?serial=${serial}`;
+const neoPingUrl = `${nimbusApiBaseUrl}/cmds/send?serial=${serial}`;
+const googleUrl = "https://www.google.com.au/";
+
 async function main(): Promise<void> {
-  // Request options
-  const cache: RequestCache = "no-store";
-  const headers: HeadersInit = {
-    Authorization:
-      "Basic " + Buffer.from(`${email}:${password}`).toString("base64"),
-  };
-
-  // Request URLs
-  const nimbusBaseUrl = "https://nimbus.actronair.com.au";
-  const actronStatusUrl = `${nimbusBaseUrl}/status`;
-  const neoStatusUrl = `${nimbusBaseUrl}/api/v0/client/ac-systems/status/latest?serial=${serial}`;
-  const googleUrl = "https://www.google.com.au/";
-
   // Request promises
   const neoStatusRequest = fetch(neoStatusUrl, { cache, headers });
+  const neoPingRequest = fetch(neoPingUrl, {
+    cache,
+    headers,
+    method: "POST",
+    body: JSON.stringify({
+      command: {
+        type: "ping",
+      },
+    }),
+  });
   const actronStatusRequest = fetch(actronStatusUrl, { cache });
   const googleRequest = fetch(googleUrl, { cache });
 
   const requestDate = new Date();
 
   // Prepare timed requests
-  const requests = [neoStatusRequest, actronStatusRequest, googleRequest].map(
-    getTimedPromise
-  );
+  const requests = [
+    neoStatusRequest,
+    neoPingRequest,
+    actronStatusRequest,
+    googleRequest,
+  ].map(getTimedPromise);
 
   // Perform requests
-  const [neoStatusResponse, actronStatusResponse, googleResponse] =
-    await Promise.all(requests);
+  const [
+    neoStatusResponse,
+    neoPingResponse,
+    actronStatusResponse,
+    googleResponse,
+  ] = await Promise.all(requests);
 
   // Get request duration
-  const neoStatusDuration = neoStatusResponse.result
-    ? neoStatusResponse.duration.toString()
-    : "";
-  const googleDuration = googleResponse.result
-    ? googleResponse.duration.toString()
-    : "";
+  const neoStatusDuration = getDuration(neoStatusResponse);
+  const neoPingDuration = getDuration(neoPingResponse);
+  const googleDuration = getDuration(googleResponse);
 
   const neoData = await neoStatusResponse.result?.json().catch(() => undefined);
   const actronData = await actronStatusResponse.result
@@ -62,11 +74,12 @@ async function main(): Promise<void> {
 
   const statuses = actronData ? getStatuses(actronData) : {};
 
-  // date,time,neoStatusMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus
+  // date,time,neoStatusMs,neoPingCmdMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus
   const data: (string | number | boolean)[] = [
     requestDate.toLocaleDateString("en-GB"),
     requestDate.toLocaleTimeString("en-GB"),
     neoStatusDuration,
+    neoPingDuration,
     googleDuration,
     outsideTemp,
     getStatus(statuses, "Client API"),
@@ -77,6 +90,11 @@ async function main(): Promise<void> {
 
   fs.appendFile("data.csv", data.join(",") + "\n");
 }
+
+type TimedPromise<T> = {
+  result: T;
+  duration: number;
+};
 
 async function getTimedPromise<T>(
   promise: Promise<T>
@@ -108,6 +126,10 @@ function getStatus(
   subsystem: string
 ): string {
   return statuses[subsystem] ?? "Unknown";
+}
+
+function getDuration(timedPromise: TimedPromise<unknown>): string {
+  return timedPromise.result ? timedPromise.duration.toString() : "";
 }
 
 main();
