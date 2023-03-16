@@ -64,6 +64,7 @@ async function main(): Promise<void> {
   const googleDuration = getDuration(googleResponse);
 
   const neoData = await neoStatusResponse.result?.json().catch(() => undefined);
+  const pingData = await neoPingResponse.result?.json().catch(() => undefined);
   const actronData = await actronStatusResponse.result
     ?.text()
     .then(loadHtml)
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
 
   const statuses = actronData ? getStatuses(actronData) : {};
 
-  // date,time,neoStatusMs,neoPingCmdMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus
+  // date,time,neoStatusMs,neoPingCmdMs,googleMs,outsideTemp,clientApiStatus,wallControllerStatus,commandTransportStatus,dataProcessingStatus,neoPingCmdReportedMs
   const data: (string | number | boolean)[] = [
     requestDate.toLocaleDateString("en-GB"),
     requestDate.toLocaleTimeString("en-GB"),
@@ -86,6 +87,7 @@ async function main(): Promise<void> {
     getStatus(statuses, "QUE Wall Controller Communications"),
     getStatus(statuses, "Command Transport"),
     getStatus(statuses, "Data Processing"),
+    pingData.mwcResponseTime ?? "",
   ];
 
   fs.appendFile("data.csv", data.join(",") + "\n");
