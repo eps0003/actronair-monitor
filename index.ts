@@ -87,7 +87,7 @@ async function main(): Promise<void> {
     getStatus(statuses, "QUE Wall Controller Communications"),
     getStatus(statuses, "Command Transport"),
     getStatus(statuses, "Data Processing"),
-    pingData.mwcResponseTime ?? "",
+    pingData?.mwcResponseTime ?? "",
   ];
 
   fs.appendFile("data.csv", data.join(",") + "\n");
